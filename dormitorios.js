@@ -128,8 +128,8 @@ function rowView(p, d) {
     : `a ${p.behind} golpe${p.behind > 1 ? "s" : ""} del puntero`;
   return `<li class="rrow ${p.best === undefined ? "nocard" : ""} ${p.pos <= 3 && p.best !== undefined ? "podio" : ""}">
     <span class="rpos num">${ord(p.pos)}</span>
-    <div class="rmain"><div class="rname">${esc(p.name)} ${p.tie ? '<span class="chip warn">Empate</span>' : p.tieResolved ? '<span class="chip">Por sorteo</span>' : p.tb ? `<span class="chip">Desempate: ${p.tb}</span>` : ""}</div>
-      <div class="rsub">${sub}</div><div class="cards">${chips}</div></div>
+    <div class="rmain"><div class="rname">${esc(p.name)} ${p.tie ? '<span class="chip warn">Empate</span>' : p.tieResolved ? '<span class="chip">Por sorteo</span>' : p.tb ? `<span class="chip">Desempate</span>` : ""}</div>
+      <div class="rsub">${sub}</div>${p.tbText ? `<div class="rtb">Desempate · ${esc(p.tbText)}</div>` : ""}<div class="cards">${chips}</div></div>
     <span class="rbest num">${p.best ?? "–"}</span></li>`;
 }
 function viewRanking(d, rk) {

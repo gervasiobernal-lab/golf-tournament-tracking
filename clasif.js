@@ -20,7 +20,10 @@ export function countback(card, hcp, holes) {
   const g = n => card["h" + n];
   for (let n = 1; n <= holes.length; n++) if (typeof g(n) !== "number") return null;
   const sum = (from, to) => { let t = 0; for (let n = from; n <= to; n++) t += g(n); return t; };
-  return [18 * sum(10, 18) - 9 * hcp, 18 * sum(13, 18) - 6 * hcp, 18 * sum(16, 18) - 3 * hcp, 18 * g(18) - hcp];
+  const out = [18 * sum(10, 18) - 9 * hcp, 18 * sum(13, 18) - 6 * hcp, 18 * sum(16, 18) - 3 * hcp, 18 * g(18) - hcp];
+  // Detalle para mostrar la cuenta: gross de cada tramo y lo que se resta del hándicap.
+  out.det = { gross: [sum(10, 18), sum(13, 18), sum(16, 18), g(18)], minus: [hcp / 2, hcp / 3, hcp / 6, hcp / 18] };
+  return out;
 }
 
 // Count back de la mejor vuelta (si hay más de una con el mismo neto, la que mejor desempata).
@@ -57,15 +60,22 @@ export function ranking(players, fechas) {
   return sorted.map((x, i) => {
     const tied = tiedSet(x);
     const resolved = tied.length > 0 && [x, ...tied].every(y => y.p.sorteo != null);
-    let tb = null;
+    // Tramo que lo separó de los empatados en neto: el más avanzado contra cualquiera de ellos
+    // (así todos los del grupo muestran la cuenta del mismo tramo cuando se definió ahí).
+    let tb = null, tbText = null;
     if (x.useCb) {
-      const near = [sorted[i - 1], sorted[i + 1]].find(y => y && y.best === x.best && cmpCb(x.cb, y.cb) !== 0);
-      if (near) tb = CB_LABELS[levelCb(x.cb, near.cb)];
+      const others = sorted.filter(y => y !== x && y.best === x.best && cmpCb(x.cb, y.cb) !== 0);
+      if (others.length) {
+        const lv = Math.max(...others.map(y => levelCb(x.cb, y.cb)));
+        tb = CB_LABELS[lv];
+        const d = x.cb.det, f = n => (Math.round(n * 100) / 100).toString().replace(".", ",");
+        tbText = `${CB_LABELS[lv]}: ${d.gross[lv]} − ${f(d.minus[lv])} = ${f(d.gross[lv] - d.minus[lv])}`;
+      }
     }
     return {
       ...x.p, pos: i + 1, sortedCards: x.cards, best: x.cards[0],
       behind: x.cards.length && leader !== undefined ? x.cards[0] - leader : null,
-      tie: tied.length > 0 && !resolved, tieResolved: resolved, tb, holeByHole: !!x.cb,
+      tie: tied.length > 0 && !resolved, tieResolved: resolved, tb, tbText, holeByHole: !!x.cb,
       noCbInGroup: x.best !== Infinity && !x.useCb && sorted.some(y => y !== x && y.best === x.best)
     };
   });
