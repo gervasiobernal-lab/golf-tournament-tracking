@@ -1,6 +1,6 @@
 // dormitorios.js — Campeonato Dormitorios: ranking, fecha en vivo y carga de tarjeta.
 import { firebaseConfig, ADMIN_EMAIL } from "./firebase-config.js";
-import { ranking, seedClasif, DEFAULT_HOLES, strokesOn, liveSummary,
+import { ranking, countback, seedClasif, DEFAULT_HOLES, strokesOn, liveSummary,
          DEFAULT_COURSE, courseHcp, parseIndex, fmtIndex, fmtHcp, norm } from "./clasif.js";
 
 const SDK = "https://www.gstatic.com/firebasejs/10.12.2";
@@ -85,13 +85,17 @@ function defaultFecha(d) {
 function effective(d) {
   const holes = holesOf(d);
   return d.players.map(p => {
-    const cards = { ...(p.cards || {}) }, prov = {};
+    const cards = { ...(p.cards || {}) }, prov = {}, cb = {};
     d.fechas.forEach(f => {
-      if (typeof cards[f.id] === "number") return;
-      const s = liveSummary(LIVE[cardId(f.id, p.id)], hcpFor(d, p, f.id), holes);
-      if (s.net18 !== null) { cards[f.id] = s.net18; prov[f.id] = true; }
+      const card = LIVE[cardId(f.id, p.id)], hcp = hcpFor(d, p, f.id);
+      const s = liveSummary(card, hcp, holes);
+      if (s.net18 === null) return;
+      // La tarjeta hoyo por hoyo sirve para el desempate si coincide con el neto oficial
+      // (o si todavía no hay oficial y cuenta como provisoria).
+      if (typeof cards[f.id] === "number") { if (cards[f.id] === s.net18) cb[f.id] = countback(card, hcp, holes); return; }
+      cards[f.id] = s.net18; prov[f.id] = true; cb[f.id] = countback(card, hcp, holes);
     });
-    return { ...p, cards, prov };
+    return { ...p, cards, prov, cb };
   });
 }
 
@@ -124,17 +128,17 @@ function rowView(p, d) {
     : `a ${p.behind} golpe${p.behind > 1 ? "s" : ""} del puntero`;
   return `<li class="rrow ${p.best === undefined ? "nocard" : ""} ${p.pos <= 3 && p.best !== undefined ? "podio" : ""}">
     <span class="rpos num">${ord(p.pos)}</span>
-    <div class="rmain"><div class="rname">${esc(p.name)} ${p.tie ? '<span class="chip warn">Empate</span>' : p.tieResolved ? '<span class="chip">Por sorteo</span>' : ""}</div>
+    <div class="rmain"><div class="rname">${esc(p.name)} ${p.tie ? '<span class="chip warn">Empate</span>' : p.tieResolved ? '<span class="chip">Por sorteo</span>' : p.tb ? `<span class="chip">Desempate: ${p.tb}</span>` : ""}</div>
       <div class="rsub">${sub}</div><div class="cards">${chips}</div></div>
     <span class="rbest num">${p.best ?? "–"}</span></li>`;
 }
 function viewRanking(d, rk) {
   const anyProv = rk.some(p => Object.keys(p.prov || {}).length);
   return `<h2>Orden de elección</h2>
-    <p class="sub">Cuenta la mejor tarjeta neta de las ${d.fechas.length} fechas. Desempate: segunda mejor tarjeta y después la tercera.</p>
+    <p class="sub">Cuenta solo la mejor tarjeta neta de las ${d.fechas.length} fechas. Desempate sobre esa vuelta, como en medal play: últimos 9 hoyos, últimos 6, últimos 3 y hoyo 18, en neto (con ½, ⅓, ⅙ y 1/18 del hándicap).</p>
     <ol class="rank">${rk.map(p => rowView(p, d)).join("")}</ol>
     ${anyProv ? `<p class="note" style="margin-top:10px">* Tarjeta cargada hoyo por hoyo, provisoria hasta que el admin la confirme.</p>` : ""}
-    ${rk.some(p => p.tie) ? `<p class="note warn" style="margin-top:10px">Los empates que sigan después de la última fecha se definen por sorteo.</p>` : ""}`;
+    ${rk.some(p => p.tie) ? `<p class="note warn" style="margin-top:10px">Los empates que no se pueden desempatar (iguales en todos los tramos, o con la mejor vuelta sin cargar hoyo por hoyo) se definen por sorteo.</p>` : ""}`;
 }
 function fechaPicker(d) {
   return `<div class="fpick">${d.fechas.map(f => `<button data-act="fecha" data-v="${f.id}" aria-pressed="${UI.fecha === f.id}">${esc(f.label)}</button>`).join("")}</div>`;
@@ -194,7 +198,7 @@ function viewAdmin(d) {
     </form>`;
   if (!d) return `<h2>Administrador</h2><div class="panel"><p class="note">Crea la clasificación con los 12 jugadores y los resultados del 19/09 ya cargados.</p>
     <button class="btn primary" data-act="seed">Crear clasificación</button></div>`;
-  const rk = ranking(d.players, d.fechas), holes = holesOf(d);
+  const rk = ranking(effective(d), d.fechas), holes = holesOf(d);
   return `<h2>Administrador</h2>
     <p class="sub">Index de cada jugador para la fecha elegida (cada fecha guarda el suyo, cambiarlo en una no toca las otras) y neto oficial de cada fecha (vacío = no jugó o falta confirmar). Se guarda con el botón de abajo.</p>
     ${fechaPicker(d)}
