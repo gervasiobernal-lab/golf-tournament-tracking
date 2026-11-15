@@ -12,7 +12,7 @@ const cardId = (f, p) => `dorm-${f}-${p}`;
 
 let DATA = null, DRAFT = null, LOADED = false, LIVE = {};
 const ST = { admin: false, error: null, loginErr: null, busy: false, online: navigator.onLine, pending: 0 };
-const UI = { tab: "rank", fecha: null, hole: 1, me: null, holesEdit: false };
+const UI = { tab: "rank", fecha: null, hole: 1, me: null, holesEdit: false, peek: null, peekF: null };
 try { UI.me = localStorage.getItem("dorm-me"); } catch (e) {}
 const cur = () => DRAFT || DATA;
 const courseOf = d => ({ ...DEFAULT_COURSE, ...(d?.course || {}) });
@@ -129,7 +129,8 @@ function rowView(p, d) {
   return `<li class="rrow ${p.best === undefined ? "nocard" : ""} ${p.pos <= 3 && p.best !== undefined ? "podio" : ""}">
     <span class="rpos num">${ord(p.pos)}</span>
     <div class="rmain"><div class="rname">${esc(p.name)} ${p.tie ? '<span class="chip warn">Empate</span>' : p.tieResolved ? '<span class="chip">Por sorteo</span>' : p.tb ? `<span class="chip">Desempate</span>` : ""}</div>
-      <div class="rsub">${sub}</div>${p.tbText ? `<div class="rtb">Desempate · ${esc(p.tbText)}</div>` : ""}<div class="cards">${chips}</div></div>
+      <div class="rsub">${sub}</div>${p.tbText ? `<div class="rtb">Desempate · ${esc(p.tbText)}</div>` : ""}<div class="cards">${chips}</div>
+      <button class="peekbtn" data-act="peek" data-v="${p.id}">Ver tarjeta ›</button></div>
     <span class="rbest num">${p.best ?? "–"}</span></li>`;
 }
 function viewRanking(d, rk) {
@@ -152,13 +153,56 @@ function viewLive(d) {
   return `<h2>Fecha ${esc(f.label)} en vivo</h2>${fechaPicker(d)}
     <p class="sub">Neto respecto del par en los hoyos jugados. Se actualiza solo a medida que cada uno carga su tarjeta.</p>
     ${rows.length ? `<div class="tw"><table class="lb"><thead><tr><th></th><th style="text-align:left">Jugador</th><th>Hoyos</th><th>Gross</th><th>Neto</th></tr></thead><tbody>
-      ${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td style="text-align:left"><b>${esc(r.p.name)}</b>${hcpFor(d, r.p, UI.fecha) === null ? '<br><small class="tb">falta index</small>' : `<br><small>hcp ${fmtHcp(hcpFor(d, r.p, UI.fecha))}</small>`}</td>
+      ${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td style="text-align:left"><button class="peekname" data-act="peek" data-v="${r.p.id}">${esc(r.p.name)}</button>${hcpFor(d, r.p, UI.fecha) === null ? '<br><small class="tb">falta index</small>' : `<br><small>hcp ${fmtHcp(hcpFor(d, r.p, UI.fecha))}</small>`}</td>
         <td class="num">${r.s.thru === 18 ? "F" : r.s.thru}</td><td class="num">${r.s.gross} <small>(${toPar(r.s.grossToPar)})</small></td>
         <td class="num big ${r.s.netToPar < 0 ? "under" : ""}">${toPar(r.s.netToPar)}${r.s.net18 !== null ? ` <small>(${r.s.net18})</small>` : ""}</td></tr>`).join("")}
     </tbody></table></div>
-    <p class="note" style="margin-top:6px">"F" = terminó los 18; entre paréntesis, su neto total.</p>` :
+    <p class="note" style="margin-top:6px">"F" = terminó los 18; entre paréntesis, su neto total. Tocá un nombre para ver su tarjeta.</p>` :
     `<div class="panel"><p class="note">Todavía nadie cargó hoyos en esta fecha. Entrá a <b>Mi tarjeta</b> para empezar.</p></div>`}
     ${waiting.length ? `<p class="note" style="margin-top:10px">Sin cargar: ${waiting.map(p => esc(p.name)).join(", ")}</p>` : ""}`;
+}
+// Tarjeta hoyo por hoyo de cualquier jugador, para que todos puedan controlar.
+function peekSheet(d, rk) {
+  const p = d.players.find(x => x.id === UI.peek); if (!p) return "";
+  const holes = holesOf(d), eff = rk.find(x => x.id === p.id) || {};
+  // Fecha a mostrar: la elegida, o la de su mejor vuelta, o la primera con hoyos cargados.
+  const withHoles = d.fechas.filter(f => Object.keys(LIVE[cardId(f.id, p.id)] || {}).length);
+  const bestF = d.fechas.find(f => eff.cards?.[f.id] === eff.best && eff.best !== undefined);
+  const fid = UI.peekF || (bestF && withHoles.includes(bestF) ? bestF.id : withHoles[0]?.id || d.fechas[0].id);
+  const f = d.fechas.find(x => x.id === fid), card = LIVE[cardId(fid, p.id)] || {};
+  const hcp = hcpFor(d, p, fid), idx = indexFor(p, fid), s = liveSummary(card, hcp, holes);
+  const official = p.cards?.[fid], isBest = eff.best !== undefined && eff.cards?.[fid] === eff.best;
+  const tabs = d.fechas.map(x => `<button data-act="peekf" data-v="${x.id}" aria-pressed="${x.id === fid}">${esc(x.label)}</button>`).join("");
+  let body;
+  if (!s.thru) {
+    body = `<div class="panel"><p class="note">${typeof official === "number" ? `Esta fecha no se cargó hoyo por hoyo. Neto oficial: <b>${official}</b>.` : "No jugó o no cargó esta fecha."}</p></div>`;
+  } else {
+    let gi = 0, ni = 0, gv = 0, nv = 0;
+    const row = (h, i) => {
+      const v = card["h" + (i + 1)], k = hcp !== null ? strokesOn(hcp, h.si) : 0, has = typeof v === "number";
+      if (has) { if (i < 9) { gi += v; ni += v - k; } else { gv += v; nv += v - k; } }
+      const cls = has ? (v - h.par <= -1 ? "bird" : v - h.par >= 2 ? "dbl" : "") : "";
+      const cb = isBest && eff.tbText ? (i >= 15 ? "cb3" : i >= 12 ? "cb6" : i >= 9 ? "cb9" : "") : "";
+      return `<tr class="${cb}"><td><b class="num">${i + 1}</b></td><td class="num">${h.par}</td><td class="num">${h.si}</td>
+        <td class="dots">${k > 0 ? "●".repeat(k) : k < 0 ? "−1" : ""}</td>
+        <td class="num g ${cls}">${has ? v : "–"}</td><td class="num">${has ? v - k : ""}</td></tr>`;
+    };
+    const rows1 = holes.slice(0, 9).map((h, i) => row(h, i)).join(""), rows2 = holes.slice(9).map((h, i) => row(h, i + 9)).join("");
+    const par1 = holes.slice(0, 9).reduce((a, h) => a + h.par, 0), par2 = holes.slice(9).reduce((a, h) => a + h.par, 0);
+    body = `<div class="tw"><table class="sc"><thead><tr><th>Hoyo</th><th>Par</th><th>Hcp</th><th>Recibe</th><th>Gross</th><th>Neto</th></tr></thead><tbody>
+      ${rows1}<tr class="tot"><td>Ida</td><td class="num">${par1}</td><td></td><td></td><td class="num">${gi}</td><td class="num">${hcp !== null ? ni : ""}</td></tr>
+      ${rows2}<tr class="tot"><td>Vuelta</td><td class="num">${par2}</td><td></td><td></td><td class="num">${gv}</td><td class="num">${hcp !== null ? nv : ""}</td></tr>
+      <tr class="tot big"><td>Total</td><td class="num">${par1 + par2}</td><td></td><td></td><td class="num">${s.gross}</td><td class="num">${s.net18 ?? (hcp !== null ? `${toPar(s.netToPar)}` : "–")}</td></tr>
+      </tbody></table></div>
+      ${s.thru < 18 ? `<p class="note">Lleva ${s.thru} hoyos cargados.</p>` : ""}
+      ${typeof official === "number" && s.net18 !== null && official !== s.net18 ? `<p class="note warn">Ojo: el neto oficial cargado por el admin es <b>${official}</b> y la tarjeta hoyo por hoyo da <b>${s.net18}</b>.</p>` : ""}
+      ${isBest && eff.tbText ? `<p class="note">Es su mejor vuelta. Desempate · ${esc(eff.tbText)}. Marcados a la izquierda: últimos 9, 6 y 3 hoyos.</p>` : ""}
+      <p class="note"><span class="bird legend">birdie o mejor</span> <span class="dbl legend">doble bogey o peor</span> · ● golpe recibido en el hoyo</p>`;
+  }
+  return `<div class="sheetbg" data-act="peekclose"><div class="sheet" role="dialog" aria-label="Tarjeta de ${esc(p.name)}">
+    <div class="shead"><div><h2>${esc(p.name)}</h2><p class="sub">Fecha ${esc(f.label)}${idx !== null ? ` · index ${fmtIndex(idx)} · hcp ${fmtHcp(hcp)}` : " · sin index"}${typeof official === "number" ? ` · neto oficial ${official}` : ""}</p></div>
+      <button class="btn sm" data-act="peekclose">Cerrar</button></div>
+    <div class="fpick">${tabs}</div>${body}</div></div>`;
 }
 function viewCard(d) {
   const holes = holesOf(d);
@@ -234,7 +278,7 @@ function render() {
     const rk = ranking(effective(d), d.fechas);
     app.innerHTML = header(rk, d) +
       (UI.tab === "live" ? viewLive(d) : UI.tab === "card" ? viewCard(d) : viewRanking(d, rk) + viewAdmin(d)) +
-      `<p class="banner"><a href="./">Ir a la app de la Ryder ›</a></p>`;
+      `<p class="banner"><a href="./">Ir a la app de la Ryder ›</a></p>` + (UI.peek ? peekSheet(d, rk) : "");
   }
   document.getElementById("bottom").innerHTML =
     (ST.error ? `<div class="toast"><span>${esc(ST.error)}</span><button class="btn sm" data-act="dismiss">OK</button></div>` : "") +
@@ -254,7 +298,10 @@ window.addEventListener("offline", () => { ST.online = false; softRender(); });
 document.addEventListener("click", async e => {
   const b = e.target.closest("button[data-act]"); if (!b || b.disabled) return;
   const a = b.dataset.act, d = cur();
-  if (a === "tab") { UI.tab = b.dataset.v; if (UI.tab === "card" && d) firstEmptyHole(d); }
+  if (a === "peek") { UI.peek = b.dataset.v; UI.peekF = null; }
+  else if (a === "peekf") UI.peekF = b.dataset.v;
+  else if (a === "peekclose") { UI.peek = null; UI.peekF = null; }
+  else if (a === "tab") { UI.tab = b.dataset.v; if (UI.tab === "card" && d) firstEmptyHole(d); }
   else if (a === "fecha") { UI.fecha = b.dataset.v; if (d) firstEmptyHole(d); }
   else if (a === "hole") UI.hole = Math.max(1, Math.min(18, +b.dataset.n));
   else if (a === "inc") {
