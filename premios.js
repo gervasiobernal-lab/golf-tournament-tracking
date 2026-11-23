@@ -1,5 +1,5 @@
 // premios.js — Premios automáticos de la Ryder, calculados con los golpes cargados.
-import { FORMATS, matchState, strokesOn, courseHcp } from "./golf.js";
+import { FORMATS, matchState, strokesOn, courseHcp, totals, medalTotal } from "./golf.js";
 
 export const AWARDS = [
   { key: "mvp",     icon: "🏅", name: "MVP",            desc: "Más puntos aportados al equipo (partidos terminados)." },
@@ -87,4 +87,35 @@ export function computeAwards(cfg, allScores, sessionIds) {
     bombero: withSub(sorted(bombero), () => ""),
     papa:    sorted(papa)
   };
+}
+
+// ---------- Bolsa de premios en plata ----------
+export const DEFAULT_PURSE = { entry: 100000, teamEach: 150000, medal: [200000, 100000] };
+export const money = n => "$" + Math.round(n).toLocaleString("es-AR");
+
+// Reparto según el estado actual (o final) del torneo.
+// Ryder empatada: lo del equipo se reparte entre los 12. Medal empatado: se suman los premios
+// de los puestos que ocupan los empatados y se divide en partes iguales.
+export function purse(cfg, allScores) {
+  const pz = { ...DEFAULT_PURSE, ...(cfg.prizes || {}) };
+  const n = cfg.players.length, total = pz.entry * n;
+  const t = totals(cfg, allScores), done = cfg.matches.length > 0 && cfg.matches.every(m => matchState(cfg, m, allScores[m.id]).closed);
+  const teamSize = cfg.players.filter(p => p.team === "A").length;
+  const teamPot = pz.teamEach * teamSize;
+  // Si todavía se juega, proyectamos con "si terminara ahora".
+  const a = done ? t.a : t.pa, b = done ? t.b : t.pb;
+  const team = a === b ? { tie: true, each: teamPot / n, players: cfg.players }
+    : { tie: false, side: a > b ? "A" : "B", each: pz.teamEach, players: cfg.players.filter(p => p.team === (a > b ? "A" : "B")) };
+  const medalPot = total - teamPot;
+  const rows = medalTotal(cfg, allScores), places = [];
+  let pos = 0;
+  while (pos < pz.medal.length && pos < rows.length) {
+    const group = rows.filter(r => r.toPar === rows[pos].toPar);
+    const prize = pz.medal.slice(pos, pos + group.length).reduce((x, y) => x + y, 0);
+    places.push({ place: pos + 1, players: group.map(r => r.p), toPar: group[0].toPar, each: prize / group.length });
+    pos += group.length;
+  }
+  const medalAssigned = pz.medal.reduce((x, y) => x + y, 0);
+  return { pz, total, teamPot, medalPot, medalAssigned, team, places, done, started: t.pa + t.pb > 0 || rows.length > 0,
+    balanced: total === teamPot + medalAssigned };
 }

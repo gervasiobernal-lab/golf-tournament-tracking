@@ -2,7 +2,7 @@
 import { COURSES, FORMATS, holeList, courseHcp, strokesOn, matchState, totals,
          defaultMatches, seedConfig, half, totalPoints, pointsOf, medalBoard, medalTotal, hasOwnBall } from "./golf.js";
 import * as data from "./data.js";
-import { AWARDS, computeAwards } from "./premios.js";
+import { AWARDS, computeAwards, purse, money, DEFAULT_PURSE } from "./premios.js";
 import { extraId, challengeBoard, parseHoles, wrapped, scoreName } from "./extras.js";
 
 // ---------- Estado ----------
@@ -112,6 +112,7 @@ function ceremony() {
       ${card("bombero", "🚒", "El Bombero", v => `${v} hoyo${v > 1 ? "s" : ""} salvado${v > 1 ? "s" : ""}`)}
       ${card("papa", "🎁", "Papá Noel", v => `perdió recibiendo ${v}`)}
     </div>
+    ${purseCard(true)}
     <p class="foot">La revancha, en 2027 🍻</p>
     <div class="cbtns"><button class="btn" data-act="confetti">Otra vez el confeti</button>
       <button class="btn primary" data-act="wrap" data-v="${myId() || c.players[0].id}">Ver los Wrapped ✨</button></div>
@@ -268,6 +269,23 @@ function viewMedal() {
     </tbody></table></div><p class="note" style="margin-top:6px">"F" = terminó los 18; entre paréntesis, su neto total. Un hoyo levantado (X) cuenta como 10 neto.</p>`;
 }
 
+// ---------- Bolsa de premios ----------
+function purseCard(compact) {
+  const c = cfg(), P = purse(c, SCORES), tp = n => n === 0 ? "E" : n > 0 ? "+" + n : String(n);
+  const names = ps => ps.map(p => esc(p.name)).join(", ");
+  const state = P.done ? "Reparto final" : P.started ? "Si terminara ahora" : "Así se reparte";
+  const teamLine = !P.started ? `Equipo ganador: <b>${money(P.pz.teamEach)}</b> c/u (${money(P.teamPot)})`
+    : P.team.tie ? `Ryder empatada: ${money(P.team.each)} para cada uno de los ${c.players.length}`
+    : `<b class="${P.team.side === "A" ? "ta" : "tb"}">${esc(teamName(P.team.side))}</b>: ${money(P.team.each)} c/u <small>(${names(P.team.players)})</small>`;
+  const medalLines = !P.started
+    ? P.pz.medal.map((v, i) => `<li><span>${i + 1}° medal acumulado</span><b>${money(v)}</b></li>`).join("")
+    : P.places.map(pl => `<li><span>${pl.place}° medal${pl.players.length > 1 ? ` (empate ×${pl.players.length})` : ""}: ${names(pl.players)} <small>${tp(pl.toPar)}</small></span><b>${money(pl.each)}${pl.players.length > 1 ? " c/u" : ""}</b></li>`).join("");
+  return `<div class="purse ${compact ? "compact" : ""}"><div class="phead"><span>💰 Bolsa de premios</span><b class="num">${money(P.total)}</b></div>
+    <p class="note">${c.players.length} × ${money(P.pz.entry)} · ${state}</p>
+    <ul><li class="pteam"><span>🏆 ${teamLine}</span>${P.started && !P.team.tie ? `<b>${money(P.teamPot)}</b>` : ""}</li>${medalLines}</ul>
+    ${!P.balanced ? `<p class="note warn">Ojo: la bolsa (${money(P.total)}) no coincide con lo que se reparte (${money(P.teamPot + P.medalAssigned)}). Revisalo en Config.</p>` : ""}</div>`;
+}
+
 // ---------- Premios ----------
 function viewPremios() {
   if (!cfg()) return viewBoard();
@@ -297,7 +315,7 @@ function viewPremios() {
         <p class="asub">${esc(se.label)} · hoyo ${n}</p>
         ${rows.length ? `<ol class="clist">${rows.map(r => `<li><b class="${r.p.team === "A" ? "ta" : "tb"}">${esc(r.p.name)}</b>${r.d !== null ? ` <span class="num">${String(r.d).replace(".", ",")} yd</span>` : ""}</li>`).join("")}</ol>` : `<p class="awin muted">Sin cargar todavía</p>`}
       </div></div>`; })); }).join("");
-  return `<h2>Premios</h2><p class="sub">Se calculan solos con los golpes que cargan los anotadores y se actualizan en vivo.</p>${picker}
+  return `<h2>Premios</h2><p class="sub">Se calculan solos con los golpes que cargan los anotadores y se actualizan en vivo.</p>${purseCard(false)}${picker}
     <div class="awards">${cards}</div>
     ${chal ? `<h2>Long drive y closest</h2><p class="sub">Cada anotador carga el mejor de su grupo y las yardas que le quedaron a la bandera (con el láser). En los dos gana el que quedó más cerca.</p><div class="awards">${chal}</div>` : ""}`;
 }
@@ -346,7 +364,13 @@ function viewSettings() {
   const c = cfg();
   const opt = (list, val) => list.map(([v, l]) => `<option value="${v}" ${v === val ? "selected" : ""}>${esc(l)}</option>`).join("");
   let h = `<h2>Configuración</h2><p class="sub">Los cambios se guardan todos juntos con el botón de abajo. Cambiar a o desde singles rearma los partidos de ese día.</p>
-    <div class="panel"><div class="field"><label for="ttl">Nombre del torneo</label><input id="ttl" data-act="title" value="${esc(c.title)}"></div></div>`;
+    <div class="panel"><div class="field"><label for="ttl">Nombre del torneo</label><input id="ttl" data-act="title" value="${esc(c.title)}"></div></div>
+    <h2 style="font-size:19px">Bolsa de premios</h2><div class="panel">
+      <div class="grid2"><div class="field"><label for="pzE">Pone cada uno ($)</label><input id="pzE" inputmode="numeric" data-act="pzentry" value="${(c.prizes?.entry ?? DEFAULT_PURSE.entry)}"></div>
+        <div class="field"><label for="pzT">Equipo ganador, c/u ($)</label><input id="pzT" inputmode="numeric" data-act="pzteam" value="${(c.prizes?.teamEach ?? DEFAULT_PURSE.teamEach)}"></div>
+        <div class="field"><label for="pzM1">1° medal acumulado ($)</label><input id="pzM1" inputmode="numeric" data-act="pzmedal" data-i="0" value="${(c.prizes?.medal ?? DEFAULT_PURSE.medal)[0] ?? 0}"></div>
+        <div class="field"><label for="pzM2">2° medal acumulado ($)</label><input id="pzM2" inputmode="numeric" data-act="pzmedal" data-i="1" value="${(c.prizes?.medal ?? DEFAULT_PURSE.medal)[1] ?? 0}"></div></div>
+      <p class="note">Si la Ryder termina empatada, lo del equipo se reparte entre todos. Si hay empate en el medal, se suman los premios de esos puestos y se dividen.</p></div>`;
   c.sessions.forEach(se => {
     const co = COURSES[se.course], f = FORMATS[se.format], ms = c.matches.filter(m => m.session === se.id);
     const nines = Object.entries(co.nines).map(([k, n]) => [k, n.name]);
@@ -542,6 +566,13 @@ document.addEventListener("change", e => {
   edit(d => {
     const se = d.sessions.find(x => x.id === el.dataset.id);
     if (a === "title") d.title = el.value.trim() || d.title;
+    else if (a === "pzentry" || a === "pzteam" || a === "pzmedal") {
+      const v = parseInt(el.value.replace(/[^\d]/g, ""), 10);
+      if (!isNaN(v) && v >= 0) {
+        d.prizes = { ...DEFAULT_PURSE, ...(d.prizes || {}) }; d.prizes.medal = [...d.prizes.medal];
+        if (a === "pzentry") d.prizes.entry = v; else if (a === "pzteam") d.prizes.teamEach = v; else d.prizes.medal[+el.dataset.i] = v;
+      }
+    }
     else if (a === "sformat") {
       const old = FORMATS[se.format].size; se.format = el.value;
       if (FORMATS[se.format].defPct) se.pct = FORMATS[se.format].defPct; else delete se.pct;
