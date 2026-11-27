@@ -11,7 +11,7 @@ let DRAFT = null;      // copia en edición del admin, hasta que toque "Guardar"
 let SCORES = {};       // golpes cargados: { idPartido: { h1: { clave: gross } } }
 let ST = {};           // estado de conexión / usuario
 let LOADED = false;
-const UI = { wrap: null, premSes: "all", medalSes: null, view: "board", match: null, hole: 1, mtab: "hole", confirm: null, cardEdit: null, pinErr: false, loginErr: null, busy: false };
+const UI = { mcard: null, mcardSes: null, wrap: null, premSes: "all", medalSes: null, view: "board", match: null, hole: 1, mtab: "hole", confirm: null, cardEdit: null, pinErr: false, loginErr: null, busy: false };
 const cfg = () => DRAFT || CFG;
 
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -250,11 +250,12 @@ function viewMedal() {
   let h = `<h2>Ranking medal</h2><p class="sub">Neto individual con el 100% del hándicap de cancha, con el gross que cargan los anotadores. Cuentan los días con pelota propia (four-ball y singles).</p>${picker}`;
   const teamCls = p => p.team === "A" ? "ta" : "tb";
   if (UI.medalSes === "total") {
+
     const rows = medalTotal(c, SCORES);
     const days = c.sessions.filter(hasOwnBall).length;
     if (!rows.length) return h + `<div class="panel"><p class="note">Todavía no hay golpes cargados.</p></div>`;
     return h + `<div class="tw"><table class="lb"><thead><tr><th></th><th style="text-align:left">Jugador</th><th>Hoyos</th><th>Vueltas</th><th>Neto</th></tr></thead><tbody>
-      ${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td style="text-align:left"><b class="${teamCls(r.p)}">${esc(r.p.name)}</b>${r.picked ? `<br><small>levantó ${r.picked} hoyo${r.picked > 1 ? "s" : ""}</small>` : ""}</td>
+      ${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td style="text-align:left"><button class="mname ${teamCls(r.p)}" data-act="mcard" data-v="${r.p.id}">${esc(r.p.name)}</button>${r.picked ? `<br><small>levantó ${r.picked} hoyo${r.picked > 1 ? "s" : ""}</small>` : ""}</td>
         <td class="num">${r.thru}</td><td class="num">${r.rounds}/${days}</td><td class="num big">${tp(r.toPar)}</td></tr>`).join("")}
       </tbody></table></div><p class="note" style="margin-top:6px">Suma del neto respecto del par de todos los hoyos jugados. Un hoyo levantado cuenta como 10 neto.</p>`;
   }
@@ -263,7 +264,7 @@ function viewMedal() {
   const rows = medalBoard(c, SCORES, se.id);
   if (!rows.length) return h + `<div class="panel"><p class="note">Todavía no hay golpes cargados en ${esc(se.label)}.</p></div>`;
   return h + `<p class="sub">${esc(se.label)} · ${nm(se)}</p><div class="tw"><table class="lb"><thead><tr><th></th><th style="text-align:left">Jugador</th><th>Hoyos</th><th>Gross</th><th>Neto</th></tr></thead><tbody>
-    ${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td style="text-align:left"><b class="${teamCls(r.p)}">${esc(r.p.name)}</b><br><small>hcp ${r.hcp}${r.picked ? ` · ${r.picked} X` : ""}</small></td>
+    ${rows.map((r, i) => `<tr><td class="num">${i + 1}</td><td style="text-align:left"><button class="mname ${teamCls(r.p)}" data-act="mcard" data-v="${r.p.id}" data-s="${se.id}">${esc(r.p.name)}</button><br><small>hcp ${r.hcp}${r.picked ? ` · ${r.picked} X` : ""}</small></td>
       <td class="num">${r.thru === 18 ? "F" : r.thru}</td><td class="num">${r.gross}</td>
       <td class="num big">${tp(r.toPar)}${r.net !== null ? ` <small>(${r.net})</small>` : ""}</td></tr>`).join("")}
     </tbody></table></div><p class="note" style="margin-top:6px">"F" = terminó los 18; entre paréntesis, su neto total. Un hoyo levantado (X) cuenta como 10 neto.</p>`;
@@ -318,6 +319,42 @@ function viewPremios() {
   return `<h2>Premios</h2><p class="sub">Se calculan solos con los golpes que cargan los anotadores y se actualizan en vivo.</p>${purseCard(false)}${picker}
     <div class="awards">${cards}</div>
     ${chal ? `<h2>Long drive y closest</h2><p class="sub">Cada anotador carga el mejor de su grupo y las yardas que le quedaron a la bandera (con el láser). En los dos gana el que quedó más cerca.</p><div class="awards">${chal}</div>` : ""}`;
+}
+
+// Tarjeta medal de un jugador: gross, golpes recibidos (100% hcp de cancha) y neto, por día.
+function medalCardSheet() {
+  const c = cfg(), p = pl(UI.mcard), days = c.sessions.filter(hasOwnBall);
+  const sid = UI.mcardSes && days.some(d => d.id === UI.mcardSes) ? UI.mcardSes : (days.find(d => medalBoard(c, SCORES, d.id).some(r => r.p.id === p.id)) || days[0])?.id;
+  const tabs = days.map(d => `<button data-act="mcardses" data-v="${d.id}" aria-pressed="${d.id === sid}">${esc(d.label)}</button>`).join("");
+  let body = `<div class="panel"><p class="note">No hay días con pelota propia.</p></div>`;
+  if (sid) {
+    const se = c.sessions.find(x => x.id === sid), holes = holeList(se), hcp = courseHcp(p.index, se);
+    const m = c.matches.find(x => x.session === sid && (x.a.includes(p.id) || x.b.includes(p.id)));
+    const sc = m ? SCORES[m.id] || {} : {};
+    let g1 = 0, n1 = 0, g2 = 0, n2 = 0, played = 0, toPar = 0;
+    const row = (h, i) => {
+      const v = sc["h" + h.n]?.[p.id], k = strokesOn(hcp, h.si), x = v === "X", has = typeof v === "number" || x;
+      const net = x ? 10 : has ? v - k : null, gross = x ? 10 + k : v;   // X = 10 neto
+      if (has) { played++; toPar += net - h.par; if (i < 9) { g1 += gross; n1 += net; } else { g2 += gross; n2 += net; } }
+      const cls = typeof v === "number" ? (v - h.par <= -1 ? "bird" : v - h.par >= 2 ? "dbl" : "") : "";
+      return `<tr><td><b class="num">${h.n}</b></td><td class="num">${h.par}</td><td class="num">${h.si}</td>
+        <td class="mdots">${k > 0 ? "●".repeat(k) : k < 0 ? "−" + -k : ""}</td>
+        <td class="num g ${cls}">${x ? "X" : has ? v : "–"}</td><td class="num">${net ?? ""}</td></tr>`;
+    };
+    const p1 = holes.slice(0, 9).reduce((a, h) => a + h.par, 0), p2 = holes.slice(9).reduce((a, h) => a + h.par, 0);
+    const r1 = holes.slice(0, 9).map(row).join(""), r2 = holes.slice(9).map((h, i) => row(h, i + 9)).join("");
+    const tp = n => n === 0 ? "E" : n > 0 ? "+" + n : String(n);
+    body = !m ? `<div class="panel"><p class="note">No jugó ${esc(se.label)}.</p></div>` : played === 0 ? `<div class="panel"><p class="note">Todavía no hay golpes cargados en ${esc(se.label)}.</p></div>` :
+      `<p class="sub">${esc(se.label)} · ${nm(se)} · hcp de cancha ${hcp} (index ${p.index})</p>
+      <div class="tw"><table class="msc"><thead><tr><th>Hoyo</th><th>Par</th><th>Hcp</th><th>Recibe</th><th>Gross</th><th>Neto</th></tr></thead><tbody>
+      ${r1}<tr class="tot"><td>Ida</td><td class="num">${p1}</td><td></td><td></td><td class="num">${g1}</td><td class="num">${n1}</td></tr>
+      ${r2}<tr class="tot"><td>Vuelta</td><td class="num">${p2}</td><td></td><td></td><td class="num">${g2}</td><td class="num">${n2}</td></tr>
+      <tr class="tot"><td>Total</td><td class="num">${p1 + p2}</td><td></td><td></td><td class="num">${g1 + g2}</td><td class="num">${n1 + n2}</td></tr></tbody></table></div>
+      <p class="note">${played < 18 ? `Lleva ${played} hoyos · ` : ""}Neto respecto del par: <b>${tp(toPar)}</b>. ● = golpe recibido (100% del hándicap). X = levantó: cuenta 10 neto.</p>`;
+  }
+  return `<div class="sheetbg"><div class="sheet" role="dialog" aria-label="Tarjeta de ${esc(p.name)}">
+    <div class="mhead2"><h2 class="${p.team === "A" ? "ta" : "tb"}">${esc(p.name)}</h2><button class="btn sm" data-act="mcardclose">Cerrar</button></div>
+    <div class="chips">${tabs}</div>${body}</div></div>`;
 }
 
 // ---------- Jugadores ----------
@@ -427,7 +464,7 @@ function render() {
   const tab = UI.view === "match" ? "board" : UI.view === "wrap" ? "players" : UI.view;
   const ov = document.getElementById("overlay");
   // Aparece sola la primera vez, solo en el Tablero (no tapa la configuración del admin).
-  ov.innerHTML = (UI.who || (ME === null && CFG && UI.view === "board")) ? whoSheet() : "";
+  ov.innerHTML = (UI.mcard && cfg()) ? medalCardSheet() : (UI.who || (ME === null && CFG && UI.view === "board")) ? whoSheet() : "";
   document.getElementById("bottom").innerHTML =
     (ST.error ? `<div class="toast"><span>${esc(ST.error)}</span><button class="btn sm" data-act="dismiss">OK</button></div>` : "") +
     (DRAFT ? `<div class="savebar"><span>Cambios sin guardar</span><button class="btn sm" data-act="discard">Descartar</button><button class="btn sm primary" data-act="save">Guardar</button></div>` : "") +
@@ -485,6 +522,9 @@ document.addEventListener("click", e => {
   }
   else if (a === "mtab") UI.mtab = b.dataset.v;
   else if (a === "mses") UI.medalSes = b.dataset.v;
+  else if (a === "mcard") { UI.mcard = b.dataset.v; UI.mcardSes = b.dataset.s || null; }
+  else if (a === "mcardses") UI.mcardSes = b.dataset.v;
+  else if (a === "mcardclose") { UI.mcard = null; UI.mcardSes = null; }
   else if (a === "pses") UI.premSes = b.dataset.v;
   else if (a === "whoami") UI.who = true;
   else if (a === "confetti") { confetti(); return; }

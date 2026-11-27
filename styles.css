@@ -283,3 +283,12 @@ table.lb small{color:var(--muted);font-weight:400}
 .purse .note{margin:2px 0 0}
 .cere .purse{width:100%;text-align:left;background:rgba(255,255,255,.07);border-color:#e0b84a;color:#f2f6f1;margin:0}
 .cere .purse li{border-color:rgba(255,255,255,.14)} .cere .purse .note,.cere .purse li small{color:rgba(242,246,241,.7)}
+
+/* Tarjeta medal */
+.mname{background:none;border:0;padding:0;font:inherit;font-weight:700;text-decoration:underline;text-decoration-color:var(--line);cursor:pointer;text-align:left}
+.mname.ta{color:var(--teamA)} .mname.tb{color:var(--teamB)}
+.mhead2{display:flex;justify-content:space-between;align-items:center;gap:8px}
+table.msc td,table.msc th{padding:5px 6px}
+table.msc td.mdots{color:var(--gold);font-size:10px;letter-spacing:1px}
+table.msc td.g{font-weight:700}
+table.msc .bird{color:var(--teamB)} table.msc .dbl{color:var(--muted);text-decoration:underline}
