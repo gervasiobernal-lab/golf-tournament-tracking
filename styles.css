@@ -292,3 +292,5 @@ table.msc td,table.msc th{padding:5px 6px}
 table.msc td.mdots{color:var(--gold);font-size:10px;letter-spacing:1px}
 table.msc td.g{font-weight:700}
 table.msc .bird{color:var(--teamB)} table.msc .dbl{color:var(--muted);text-decoration:underline}
+.lock.locked{border-style:solid;border-color:var(--gold);background:var(--surface-2)}
+.lockcheck{font-weight:600}

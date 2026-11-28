@@ -24,7 +24,9 @@ const st = m => matchState(cfg(), m, SCORES[m.id]);
 
 function getPin(id) { try { return localStorage.getItem("ryder-pin-" + id); } catch (e) { return null; } }
 function setPin(id, v) { try { localStorage.setItem("ryder-pin-" + id, v); } catch (e) {} }
-const canScore = m => ST.admin || getPin(m.id) === m.pin;
+// Día cerrado por el admin: nadie puede cambiar golpes ni desafíos (ni con PIN, ni el admin sin reabrirlo).
+const isLocked = m => !!cfg()?.sessions.find(s => s.id === m.session)?.locked;
+const canScore = m => !isLocked(m) && (ST.admin || getPin(m.id) === m.pin);
 
 // "¿Quién sos?": se guarda en este celular. "none" = solo mira.
 let ME = null;
@@ -77,7 +79,7 @@ function viewBoard() {
   cfg().sessions.forEach(se => {
     const ms = cfg().matches.filter(m => m.session === se.id);
     const p = ms.reduce((a, m) => { const s = st(m); return [a[0] + s.pts[0], a[1] + s.pts[1]]; }, [0, 0]);
-    h += `<h2>${esc(se.label)} · ${FORMATS[se.format].name}</h2>
+    h += `<h2>${se.locked ? "🔒 " : ""}${esc(se.label)} · ${FORMATS[se.format].name}</h2>
       <p class="sub">${nm(se)} · tees ${esc(se.tee)} · día: ${half(p[0]) || 0} – ${half(p[1]) || 0}</p>
       <div class="list">${ms.map(matchRow).join("")}</div>`;
   });
@@ -161,7 +163,8 @@ function viewMatch() {
     <div class="bigstatus"><div class="s ${s.lead === "A" ? "ta" : s.lead === "B" ? "tb" : ""}">${big}</div>
       <p class="note">${s.closed ? "Partido terminado" : s.matchClosed ? "Four-ball terminado · siguen los individuales" : s.played ? `tras ${s.played} hoyo${s.played > 1 ? "s" : ""} · quedan ${18 - s.played}` : "Cargá el hoyo 1 para empezar"}</p></div>
     ${s.duels.length ? duelsPanel(s) : ""}`;
-  if (!can) h += `<div class="lock"><p>${UI.pinErr ? '<b class="tb">PIN incorrecto.</b> ' : ""}Para cargar golpes ingresá el PIN del partido. Sin PIN podés mirar.</p>
+  if (isLocked(m)) h += `<div class="lock locked"><p>🔒 <b>Día cerrado.</b> Los resultados de ${esc(se.label)} ya no se pueden cambiar.${ST.admin ? " Para corregir algo, abrilo en Config." : ""}</p></div>`;
+  else if (!can) h += `<div class="lock"><p>${UI.pinErr ? '<b class="tb">PIN incorrecto.</b> ' : ""}Para cargar golpes ingresá el PIN del partido. Sin PIN podés mirar.</p>
       <input id="pin-input" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="PIN del partido">
       <button class="btn sm primary" data-act="unlock">Cargar</button></div>`;
   h += `<div class="seg" role="group"><button data-act="mtab" data-v="hole" aria-pressed="${UI.mtab === "hole"}">Hoyo a hoyo</button>
@@ -219,6 +222,7 @@ function adminMatchTools(m) {
   return `<div class="panel"><p class="note">Admin · PIN de este partido: <b class="num">${esc(m.pin)}</b></p>
     ${UI.confirm === "clear" + m.id
       ? `<div class="grid2"><button class="btn" data-act="noconfirm">Cancelar</button><button class="btn danger" data-act="clear" data-id="${m.id}">Sí, borrar todo</button></div>`
+      : isLocked(m) ? `<p class="note">🔒 Día cerrado: para borrar o corregir, abrilo en Config.</p>`
       : `<button class="btn danger" data-act="ask" data-v="clear${m.id}">Borrar los resultados de este partido</button>`}</div>`;
 }
 function cardTable(m, s) {
@@ -431,6 +435,7 @@ function viewSettings() {
       ${!f.team ? `<div class="field"><label for="pc${se.id}">% del hándicap${f.duels ? " en el four-ball" : ""}</label><input id="pc${se.id}" inputmode="numeric" data-act="spct" data-id="${se.id}" value="${se.pct ?? f.defPct}" class="num"></div>` : ""}
       <div class="grid2"><div class="field"><label for="ld${se.id}">Hoyos de long drive</label><input id="ld${se.id}" data-act="sld" data-id="${se.id}" value="${(se.ld || []).join(", ")}" placeholder="ej. 7, 15"></div>
         <div class="field"><label for="ct${se.id}">Hoyos de closest</label><input id="ct${se.id}" data-act="sctp" data-id="${se.id}" value="${(se.ctp || []).join(", ")}" placeholder="ej. 4, 16"></div></div>
+      <label class="check lockcheck"><input type="checkbox" id="lk${se.id}" data-act="slock" data-id="${se.id}" ${se.locked ? "checked" : ""}> 🔒 Día cerrado: nadie puede cambiar los golpes de este día</label>
       <label class="check"><input type="checkbox" id="ok${se.id}" data-act="sconf" data-id="${se.id}" ${se.confirmed ? "checked" : ""}> Rating, slope y tarjeta confirmados con el club</label>
       ${!se.confirmed ? `<p class="note warn"><span class="chip warn">A confirmar</span> Mientras no esté confirmado, el hándicap y el stroke index son provisorios.</p>` : ""}
       <button class="btn sm" data-act="cardedit" data-id="${se.id}">${UI.cardEdit === se.id ? "Cerrar tarjeta" : "Editar tarjeta (par y stroke index)"}</button>
@@ -633,6 +638,7 @@ document.addEventListener("change", e => {
     else if (a === "sdpct") { const v = parseInt(el.value); if (v > 0 && v <= 100) se.duelPct = v; }
     else if (a === "spct") { const v = parseInt(el.value); if (v > 0 && v <= 100) se.pct = v; }
     else if (a === "sconf") se.confirmed = el.checked;
+    else if (a === "slock") se.locked = el.checked;
     else if (a === "hpar" || a === "hsi") {
       if (!se.holes) se.holes = holeList(se).map(h => ({ par: h.par, si: h.si }));
       const v = parseInt(el.value);
