@@ -255,3 +255,20 @@ export function medalTotal(cfg, allScores) {
   }));
   return [...acc.values()].sort((a, b) => a.toPar - b.toPar || b.thru - a.thru);
 }
+
+// Número mágico: cuántos puntos le faltan a cada equipo para ganar o empatar la Copa.
+// Usa solo puntos ya definidos (partidos cerrados); "live" mira la proyección actual.
+export function magicNumber(cfg, allScores) {
+  const t = totals(cfg, allScores), TP = totalPoints(cfg), H = TP / 2;
+  const left = Math.max(0, TP - t.a - t.b);
+  const side = (mine, other) => {
+    if (mine > H) return { state: "won" };
+    if (other > H) return { state: "lost" };
+    const win = H + 0.5 - mine, tie = H - mine;
+    if (win <= left) return { state: "need", win, tie: tie > 0 ? tie : 0 };
+    if (tie <= left) return { state: "tieonly", tie };
+    return { state: "lost" };
+  };
+  const proj = t.pa > H ? "A" : t.pb > H ? "B" : (t.pa === H && t.pb === H ? "tie" : null);
+  return { TP, left, a: side(t.a, t.b), b: side(t.b, t.a), proj };
+}

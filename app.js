@@ -1,6 +1,6 @@
 // app.js — Interfaz de la app. Dibuja las pantallas y responde a los toques.
 import { COURSES, FORMATS, holeList, courseHcp, strokesOn, matchState, totals,
-         defaultMatches, seedConfig, half, totalPoints, pointsOf, medalBoard, medalTotal, hasOwnBall } from "./golf.js";
+         defaultMatches, seedConfig, half, totalPoints, magicNumber, pointsOf, medalBoard, medalTotal, hasOwnBall } from "./golf.js";
 import * as data from "./data.js";
 import { AWARDS, computeAwards, purse, money, DEFAULT_PURSE } from "./premios.js";
 import { extraId, challengeBoard, parseHoles, wrapped, scoreName } from "./extras.js";
@@ -59,8 +59,27 @@ function scoreboard() {
     </div>
     <div class="track" style="grid-template-columns:repeat(${N},1fr)" aria-label="Puntos sobre ${TP}">${cells.join("")}</div>
     <div class="trackcap"><span>${TP} puntos en juego</span><span>${half(TP / 2 + 0.5)} para ganar</span></div>
+    ${magicBox(live)}
     <div class="proj">${live ? `${live} partido${live > 1 ? "s" : ""} en juego · si terminara ahora: ${half(t.pa) || 0} – ${half(t.pb) || 0}` : "Ningún partido en juego"}</div>
   </section>`;
+}
+// Número mágico en el Tablero: qué le falta a cada equipo, con los puntos que quedan en juego.
+function magicBox(live) {
+  const mg = magicNumber(cfg(), SCORES);
+  if (mg.left === mg.TP) return "";
+  const line = (t, s) => {
+    const n = `<b class="t${t.toLowerCase()}">${esc(teamName(t))}</b>`;
+    if (s.state === "won") return `${n} ya ganaron la Copa 🏆`;
+    if (s.state === "lost") return `${n} ya no pueden ganar`;
+    if (s.state === "tieonly") return `${n} solo pueden empatar: necesitan <b class="num">${half(s.tie)}</b> de ${half(mg.left)}`;
+    return `${n} necesitan <b class="num">${half(s.win)}</b> de ${half(mg.left)} para ganar` +
+      (s.tie > 0 && s.tie !== s.win ? ` <small>(${half(s.tie)} para empatar)</small>` : "");
+  };
+  let foot = "";
+  if (live && mg.a.state !== "won" && mg.b.state !== "won")
+    foot = `<small class="magicproj">Como va en la cancha: ${mg.proj === "tie" ? "empate" : mg.proj ? `${esc(teamName(mg.proj))} campeones` : "todavía no alcanza nadie"}</small>`;
+  return `<div class="magic"><span class="eyebrow">🎯 Número mágico</span>
+    <p>${line("A", mg.a)}</p><p>${line("B", mg.b)}</p>${foot}</div>`;
 }
 function matchRow(m) {
   const s = st(m), cls = s.lead === "A" ? "a" : s.lead === "B" ? "b" : "";
